@@ -1,4 +1,5 @@
 flask
 Flask-SQLAlchemy
-openai==3.50.0
+openai
 python-dotenv
+requests
