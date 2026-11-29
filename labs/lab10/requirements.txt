@@ -1,0 +1,4 @@
+flask
+Flask-SQLAlchemy
+openai==3.50.0
+python-dotenv
