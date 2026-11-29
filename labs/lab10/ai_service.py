@@ -114,6 +114,15 @@ def refine_git_session(
     return draft
 
 
+def refine_git_session_blind(
+    session_id: str, feedback: str
+) -> GitHubProjectDraft:
+    if session_id not in git_sessions:
+        raise GitSessionNotFound(session_id)
+
+    return _parse_github_draft([{"role": "user", "content": feedback}])
+
+
 def get_git_draft(session_id: str) -> GitHubProjectDraft:
     session = git_sessions.get(session_id)
     if session is None:

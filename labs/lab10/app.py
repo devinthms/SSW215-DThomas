@@ -14,6 +14,7 @@ from ai_service import (
     extract_project,
     get_git_draft,
     refine_git_session,
+    refine_git_session_blind,
     start_git_session,
 )
 from github_service import GitHubUnavailable, RepositoryNotFound, fetch_readme
@@ -267,6 +268,28 @@ def refine_github_import():
 
     try:
         draft = refine_git_session(session_id, feedback)
+    except GitSessionNotFound:
+        return jsonify(error="Draft session not found"), 404
+    except ModelRefusal:
+        return jsonify(error="The AI provider refused to revise the draft"), 422
+    except ProviderUnavailable:
+        return jsonify(error="The AI provider is unavailable"), 503
+
+    return jsonify(draft.model_dump()), 200
+
+
+@app.route("/api/projects/git-refine-blind", methods=["POST"])
+def refine_github_import_blind():
+    request_data = request.get_json(silent=True)
+    session_id = (
+        request_data.get("session_id") if isinstance(request_data, dict) else None
+    )
+    feedback = request_data.get("feedback") if isinstance(request_data, dict) else None
+    if not isinstance(session_id, str) or not isinstance(feedback, str):
+        return jsonify(error="A session id and feedback are required"), 400
+
+    try:
+        draft = refine_git_session_blind(session_id, feedback)
     except GitSessionNotFound:
         return jsonify(error="Draft session not found"), 404
     except ModelRefusal:
