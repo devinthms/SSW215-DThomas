@@ -2,4 +2,5 @@ flask
 Flask-SQLAlchemy
 openai
 python-dotenv
-requestswaitress
+requests
+waitress
