@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Devin Thomas | Portfolio</title>
+    <script src="{{ url_for('static', filename='app.js') }}" defer></script>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}" />
+  </head>
+  <body class="site-body">
+    <header class="site-header">
+      <nav class="top-nav container" aria-label="Main navigation">
+        <a class="nav-link" href="#projects">Projects</a>
+        <a class="nav-link" href="https://github.com/devinthms/SSW215-DThomas.git" target="_blank" rel="noopener">GitHub</a>
+      </nav>
+
+      <section class="hero-section container" aria-labelledby="hero-title">
+        <div class="hero-content">
+          <h1 id="hero-title" class="hero-title">Devin Thomas</h1>
+          <p class="subtitle">Software Engineering Student at Stevens Institute of Technology</p>
+          <p class="author-name">Author: {{ author.name }}</p>
+          <p class="bio">
+            I am a software engineering student interested in building practical technology and improving my programming skills. I enjoy working on projects that combine software, hardware, and problem-solving.
+          </p>
+          <a class="button-link" href="#projects">See my projects</a>
+          <button class="button-link contact-button" type="button" disabled>
+            Contact me (coming soon)
+          </button>
+        </div>
+
+        <img
+          class="profile-image"
+          src="./assets/avatar.jpg"
+          alt="Devin Thomas portrait"
+          width="220"
+          height="220"
+        />
+      </section>
+    </header>
+
+    <main class="main-content">
+      <section id="projects" class="projects-section container" aria-labelledby="projects-heading">
+        <h2 id="projects-heading" class="section-title">Projects</h2>
+
+        <div class="project-filter">
+          <label class="filter-label" for="filter-input">Filter projects</label>
+          <input class="filter-input" id="filter-input" type="search" />
+          <p class="project-count" id="project-count" aria-live="polite">
+            Showing {{ projects|length }} of {{ projects|length }} projects
+          </p>
+
+          <section class="github-import" aria-labelledby="github-import-heading">
+            <h3 id="github-import-heading" class="section-title">Import from GitHub</h3>
+            <form id="github-import-form">
+              <label class="filter-label" for="repo-owner">Repository owner</label>
+              <input class="filter-input" id="repo-owner" name="owner" type="text" required />
+              <label class="filter-label" for="repo-name">Repository name</label>
+              <input class="filter-input" id="repo-name" name="repo" type="text" required />
+              <button class="upvote-btn" type="submit">Fetch draft</button>
+            </form>
+            <p class="create-status" id="github-import-status" aria-live="polite"></p>
+
+            <div class="draft-panel hidden" id="github-draft-panel">
+              <h4 class="card-title">Project draft</h4>
+              <p>Title: <span id="draft-title"></span></p>
+              <p>Summary: <span id="draft-summary"></span></p>
+              <p>Technologies: <span id="draft-technologies"></span></p>
+              <p>Difficulty: <span id="draft-difficulty"></span></p>
+              <label class="filter-label" for="draft-feedback">Feedback</label>
+              <textarea class="filter-input smart-notes" id="draft-feedback" rows="3"></textarea>
+              <button class="upvote-btn" id="send-draft-feedback" type="button">Send feedback</button>
+              <button class="upvote-btn" id="send-blind-draft-feedback" type="button">Refine without history</button>
+              <button class="upvote-btn" id="approve-github-draft" type="button">Approve and save</button>
+            </div>
+          </section>
+        </div>
+
+        <form class="smart-create" id="smart-create-form">
+          <label class="filter-label" for="smart-notes">Project notes</label>
+          <textarea class="filter-input smart-notes" id="smart-notes" name="notes" rows="4"></textarea>
+          <button class="upvote-btn" type="submit">Smart create</button>
+          <p class="create-status" id="smart-create-status" aria-live="polite"></p>
+        </form>
+
+        <form class="project-create" id="create-project-form">
+          <label class="filter-label" for="new-title">New project title</label>
+          <input class="filter-input" id="new-title" name="title" type="text" />
+          <button class="upvote-btn" type="submit">Add project</button>
+        </form>
+
+        <div class="projects-grid">
+          {% for project in projects %}
+          <article class="card{% if loop.first %} featured{% endif %}" data-project-id="{{ project.id }}">
+            <h3 class="card-title">{{ project.title }}</h3>
+            <p>{{ project.summary or project.description }}</p>
+            {% if project.technologies %}
+            <p>Technologies: {{ project.technologies }}</p>
+            {% endif %}
+            <!-- hand-edited by DT -->
+            {% if project.likes > 10 %}
+            <p class="trending-badge">Trending</p>
+            {% endif %}
+            <p>Likes: <span class="like-count">{{ project.likes }}</span></p>
+            <button class="upvote-btn" type="button">Upvote</button>
+          </article>
+          {% endfor %}
+        </div>
+      </section>
+    </main>
+
+    <footer class="site-footer">
+      <div class="container footer-content">
+        <a class="footer-link" href="https://github.com/devinthms/SSW215-DThomas.git" target="_blank" rel="noopener">GitHub</a>
+      </div>
+    </footer>
+  </body>
+</html>

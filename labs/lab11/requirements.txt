@@ -1,0 +1,5 @@
+flask
+Flask-SQLAlchemy
+openai
+python-dotenv
+requests
