@@ -223,15 +223,6 @@ provider.
 difficulty column.
 
 ## 5. Verification
-- V1 — The function that fetches a README (`fetch_readme`) MUST return at most 4000
-  characters, however long the README it receives is, and MUST be provable without a
-  network request. This rule MUST have a test that fails when the behaviour it names
-  is removed.
-
-## 6. Audit Protocol
-- The "See my projects" button MUST have four visually distinct states: :hover, :focus-
-visible, :active, and :disabled.
-- A second button labelled "Contact me (coming soon)" MUST be present with the HTML
-disabled attribute, and MUST NOT look clickable.
-- All four state rules MUST live in style.css.
-- Inspect the generated code line by line with `git diff --staged` before committing.
+- V1 — The function that fetches a README (fetch_readme) MUST return at most 4000 characters,
+however long the README it receives is, and MUST be provable without a network request.
+This rule MUST have a test that fails when the behaviour it names is removed.
