@@ -322,7 +322,7 @@ async function saveSession() {
     let savedSession;
     if (status === 201 && !isEditing) {
       savedSession = sessionFromApi(data);
-      sessions.push(savedSession);
+      sessions.unshift(savedSession);
       currentSessionId = savedSession.id;
     } else if (status === 200 && isEditing) {
       savedSession = sessionFromApi(data);
@@ -383,9 +383,11 @@ async function organizeSession() {
       renderSessions();
       console.log(`Session "${organizedSession.title}" status: ${organizedSession.status}`);
     } else {
+      setStep(2);
       showMessage(data?.error ?? "Unable to organize this session.", true);
     }
   } catch {
+    setStep(2);
     return;
   } finally {
     organizeButton.textContent = "Organize Notes";
