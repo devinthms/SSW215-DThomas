@@ -1,6 +1,6 @@
 flask
 Flask-SQLAlchemy
-openai
+openai==3.50.0
 python-dotenv
-requests
+requests==2.34.2
 waitress
