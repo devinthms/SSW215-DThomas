@@ -43,4 +43,4 @@ def fetch_readme(owner: str, repo: str) -> str:
     except requests.RequestException as error:
         raise GitHubUnavailable("GitHub could not return the README") from error
 
-    return response.text[:4000]
+    return response.text[:400000]
