@@ -9,6 +9,12 @@ from typing import Any
 from flask import Flask, Response, jsonify, request, send_from_directory
 from werkzeug.exceptions import HTTPException
 
+from services.ai_service import (
+    AIOrganizationError,
+    MissingAPIKeyError,
+    organize_notes_with_ai,
+)
+
 
 BACKEND_DIR = Path(__file__).resolve().parent
 DATABASE_FILE = BACKEND_DIR / "notes.db"
@@ -276,6 +282,28 @@ def organize_session(session_id: int) -> Response | tuple[Response, int]:
         return jsonify(session_from_row(row))
     finally:
         connection.close()
+
+
+@app.post("/api/ai/organize")
+def organize_notes_with_ai_route() -> tuple[Response, int] | Response:
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return validation_error("Request body must be a JSON object.", "body")
+
+    raw_notes = data.get("raw_notes")
+    if not isinstance(raw_notes, str) or not raw_notes.strip():
+        return validation_error("Raw notes are required and must be a nonblank string.", "raw_notes")
+    if len(raw_notes) > 12000:
+        return validation_error("Raw notes must be 12000 characters or fewer.", "raw_notes")
+
+    try:
+        organized = organize_notes_with_ai(raw_notes)
+    except MissingAPIKeyError:
+        return jsonify({"error": "AI organization is not configured."}), 503
+    except AIOrganizationError:
+        return jsonify({"error": "AI organization failed. Please try again."}), 502
+
+    return jsonify(organized.model_dump()), 200
 
 
 @app.errorhandler(404)
