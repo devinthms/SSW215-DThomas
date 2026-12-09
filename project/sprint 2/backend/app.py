@@ -4,11 +4,13 @@ import re
 import sqlite3
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, TypedDict
 
 from flask import Flask, Response, jsonify, request, send_from_directory
+from pydantic import ValidationError
 from werkzeug.exceptions import HTTPException
 
+from schemas.organized_notes import OrganizedNotes
 from services.ai_service import (
     AIOrganizationError,
     MissingAPIKeyError,
@@ -22,6 +24,13 @@ SCHEMA_FILE = BACKEND_DIR / "schema.sql"
 FRONTEND_DIR = BACKEND_DIR.parent / "frontend"
 
 Session = dict[str, Any]
+
+
+class SessionInput(TypedDict):
+    title: str
+    raw_notes: str
+    organized: OrganizedNotes | None
+
 
 app = Flask(
     __name__,
@@ -84,7 +93,7 @@ def validation_error(message: str, field: str) -> tuple[Response, int]:
     return jsonify({"error": message, "field": field}), 400
 
 
-def validated_session_data() -> tuple[dict[str, str] | None, tuple[Response, int] | None]:
+def validated_session_data() -> tuple[SessionInput | None, tuple[Response, int] | None]:
     data = request.get_json(silent=True)
     if not isinstance(data, dict):
         return None, validation_error("Request body must be a JSON object.", "body")
@@ -105,7 +114,14 @@ def validated_session_data() -> tuple[dict[str, str] | None, tuple[Response, int
     if len(raw_notes) > 2000:
         return None, validation_error("Raw notes must be 2000 characters or fewer.", "raw_notes")
 
-    return {"title": title, "raw_notes": raw_notes}, None
+    organized = None
+    if data.get("organized") is not None:
+        try:
+            organized = OrganizedNotes.model_validate(data["organized"])
+        except ValidationError:
+            return None, validation_error("Organized notes are invalid.", "organized")
+
+    return {"title": title, "raw_notes": raw_notes, "organized": organized}, None
 
 
 @app.get("/")
@@ -142,14 +158,22 @@ def create_session() -> tuple[Response, int] | Response:
         return error
 
     timestamp = datetime.now(timezone.utc).isoformat()
+    organized = data["organized"]
     connection = get_db_connection()
     try:
         cursor = connection.execute(
             """
             INSERT INTO note_sessions (title, raw_notes, status, organized_json, created_at, updated_at)
-            VALUES (?, ?, 'saved', NULL, ?, ?)
+            VALUES (?, ?, ?, ?, ?, ?)
             """,
-            (data["title"], data["raw_notes"], timestamp, timestamp),
+            (
+                data["title"],
+                data["raw_notes"],
+                "organized" if organized is not None else "saved",
+                organized.model_dump_json() if organized is not None else None,
+                timestamp,
+                timestamp,
+            ),
         )
         session_id = cursor.lastrowid
         connection.commit()
@@ -193,7 +217,24 @@ def update_session(session_id: int) -> Response | tuple[Response, int]:
         if existing is None:
             return jsonify({"error": "Session not found."}), 404
 
-        if existing["raw_notes"] != data["raw_notes"]:
+        organized = data["organized"]
+        if organized is not None:
+            cursor = connection.execute(
+                """
+                UPDATE note_sessions
+                SET title = ?, raw_notes = ?, status = 'organized',
+                    organized_json = ?, updated_at = ?
+                WHERE id = ?
+                """,
+                (
+                    data["title"],
+                    data["raw_notes"],
+                    organized.model_dump_json(),
+                    timestamp,
+                    session_id,
+                ),
+            )
+        elif existing["raw_notes"] != data["raw_notes"]:
             cursor = connection.execute(
                 """
                 UPDATE note_sessions
