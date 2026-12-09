@@ -59,10 +59,21 @@
               <span id="word-count">0 words</span>
               <span id="char-limit">0 / 2000</span>
             </div>
+            <section class="hidden ai-preview" aria-labelledby="ai-preview-heading">
+              <h4 class="ai-preview-heading" id="ai-preview-heading">AI preview — not saved</h4>
+              <div class="form-field ai-preview-field">
+                <label for="ai-summary-input">Summary</label>
+                <textarea class="ai-preview-input" id="ai-summary-input" rows="4"></textarea>
+              </div>
+              <div class="form-field ai-preview-field">
+                <label for="ai-key-points-input">Key points (one per line)</label>
+                <textarea class="ai-preview-input" id="ai-key-points-input" rows="6"></textarea>
+              </div>
+            </section>
             <div class="editor-actions">
               <button class="button button-secondary" id="back-button" type="button" disabled>Back</button>
               <button class="button button-primary" id="save-button" type="button" disabled>Save session</button>
-              <button class="button button-organize" id="organize-button" type="button" disabled>Organize Notes</button>
+              <button class="button button-organize" id="organize-button" type="button" disabled>Organize with AI</button>
               <button class="button button-danger" id="delete-button" type="button">Delete</button>
               <button class="button button-secondary" id="new-session-button" type="button">New session</button>
             </div>

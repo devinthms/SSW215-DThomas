@@ -238,6 +238,44 @@
   gap: 1.25rem;
 }
 
+.message-area {
+  margin: 0 0 1rem;
+  padding: 0.75rem 1rem;
+  border-left: 0.25rem solid #d85a1d;
+  border-radius: 0.5rem;
+  background: #f7f2f8;
+  color: #514a62;
+}
+
+.message-area.error {
+  border-left-color: #b94714;
+  background: #fff1eb;
+  color: #71300f;
+}
+
+.ai-preview {
+  display: grid;
+  gap: 1rem;
+  padding: 1.125rem;
+  border: 1px solid rgba(87, 71, 107, 0.1);
+  border-radius: 0.875rem;
+  background: #f7f2f8;
+}
+
+.ai-preview-heading {
+  margin: 0;
+  color: #514a62;
+  font-size: 1rem;
+  line-height: 1.4;
+}
+
+.ai-preview-field textarea {
+  min-height: 7rem;
+  padding: 0.75rem;
+  line-height: 1.5;
+  resize: vertical;
+}
+
 .form-field > :first-child {
   color: #514a62;
 }

@@ -5,6 +5,9 @@ const charLimit = document.getElementById("char-limit");
 const backButton = document.getElementById("back-button");
 const saveButton = document.getElementById("save-button");
 const organizeButton = document.getElementById("organize-button");
+const aiPreviewSection = document.querySelector(".ai-preview");
+const aiSummaryInput = document.getElementById("ai-summary-input");
+const aiKeyPointsInput = document.getElementById("ai-key-points-input");
 const deleteButton = document.getElementById("delete-button");
 const newSessionButton = document.getElementById("new-session-button");
 const structuredNotes = document.getElementById("structured-notes");
@@ -39,6 +42,10 @@ let sessions = [];
 let currentSessionId = null;
 let currentStep = 1;
 let requestInFlight = false;
+let aiRequestVersion = 0;
+let aiRequestPending = false;
+let aiRequestRawNotes = null;
+let aiPreview = null;
 
 function showMessage(message, isError = false) {
   messageArea.textContent = message;
@@ -52,7 +59,7 @@ function clearMessage() {
   messageArea.classList.add("hidden");
 }
 
-async function api(path, options = {}) {
+async function api(path, options = {}, reportErrors = true) {
   let response;
   try {
     response = await fetch(path, {
@@ -63,7 +70,9 @@ async function api(path, options = {}) {
       },
     });
   } catch (error) {
-    showMessage("Cannot reach the server", true);
+    if (reportErrors) {
+      showMessage("Cannot reach the server", true);
+    }
     throw error;
   }
 
@@ -74,7 +83,9 @@ async function api(path, options = {}) {
     try {
       data = await response.json();
     } catch (error) {
-      showMessage("The server returned an invalid response.", true);
+      if (reportErrors) {
+        showMessage("The server returned an invalid response.", true);
+      }
       throw error;
     }
   } else {
@@ -85,20 +96,30 @@ async function api(path, options = {}) {
 }
 
 function sessionFromApi(session) {
-  const organized = session.organized;
+  const apiOrganized = session.organized;
+  let organized = null;
+  if (apiOrganized && typeof apiOrganized.summary === "string" && Array.isArray(apiOrganized.key_points)) {
+    organized = {
+      structured: [apiOrganized.summary],
+      keyPoints: apiOrganized.key_points,
+      questions: [],
+      followUp: [],
+    };
+  } else if (apiOrganized) {
+    organized = {
+      structured: Array.isArray(apiOrganized.structured) ? apiOrganized.structured : [],
+      keyPoints: Array.isArray(apiOrganized.key) ? apiOrganized.key : [],
+      questions: Array.isArray(apiOrganized.questions) ? apiOrganized.questions : [],
+      followUp: Array.isArray(apiOrganized.followups) ? apiOrganized.followups : [],
+    };
+  }
+
   return {
     id: session.id,
     title: session.title,
     raw: session.raw_notes,
     status: session.status,
-    organized: organized
-      ? {
-          structured: organized.structured,
-          keyPoints: organized.key,
-          questions: organized.questions,
-          followUp: organized.followups,
-        }
-      : null,
+    organized,
     updatedAt: session.updated_at,
   };
 }
@@ -125,9 +146,16 @@ function updateButtonStates() {
   const session = getCurrentSession();
   backButton.disabled = requestInFlight || currentStep === 1;
   saveButton.disabled =
-    requestInFlight || !notesInput.value.trim() || notesInput.value.length > sessionLimit;
-  organizeButton.disabled = requestInFlight || !session || !isUnchanged(session);
-  deleteButton.disabled = requestInFlight || !session;
+    requestInFlight ||
+    aiRequestPending ||
+    !notesInput.value.trim() ||
+    notesInput.value.length > sessionLimit;
+  organizeButton.disabled =
+    requestInFlight ||
+    aiRequestPending ||
+    !notesInput.value.trim() ||
+    notesInput.value.length > sessionLimit;
+  deleteButton.disabled = requestInFlight || aiRequestPending || !session;
   newSessionButton.disabled = requestInFlight;
   titleInput.disabled = requestInFlight;
   notesInput.disabled = requestInFlight;
@@ -174,6 +202,21 @@ function clearResults() {
     field.textContent = "None found";
   });
   resultsSection.classList.add("hidden");
+}
+
+function clearAIPreview() {
+  aiPreview = null;
+  aiSummaryInput.value = "";
+  aiKeyPointsInput.value = "";
+  aiPreviewSection.classList.add("hidden");
+}
+
+function invalidateAIRequest() {
+  aiRequestVersion += 1;
+  aiRequestPending = false;
+  aiRequestRawNotes = null;
+  organizeButton.textContent = "Organize with AI";
+  updateButtonStates();
 }
 
 function fillResults(organized) {
@@ -256,6 +299,9 @@ function isUnchanged(session) {
 }
 
 function resetEditor() {
+  invalidateAIRequest();
+  clearAIPreview();
+  clearMessage();
   currentSessionId = null;
   titleInput.value = "";
   notesInput.value = "";
@@ -278,7 +324,6 @@ function handleEditorChange() {
   }
 
   const unchanged = isUnchanged(session);
-  organizeButton.disabled = requestInFlight || !unchanged;
   if (!unchanged) {
     setStep(2);
     updateStatus("draft");
@@ -290,6 +335,42 @@ function handleEditorChange() {
     }
   }
   renderSessions();
+}
+
+function handleNotesChange() {
+  const rawNotes = notesInput.value;
+  let invalidated = false;
+  if (aiRequestPending && rawNotes !== aiRequestRawNotes) {
+    invalidateAIRequest();
+    invalidated = true;
+  }
+  if (aiPreview && rawNotes !== aiPreview.rawNotes) {
+    clearAIPreview();
+    invalidated = true;
+  }
+  if (invalidated) {
+    clearMessage();
+  }
+  handleEditorChange();
+}
+
+function editableOrganizedPreview() {
+  if (!aiPreview) {
+    return null;
+  }
+
+  const summary = aiSummaryInput.value.trim();
+  const keyPoints = aiKeyPointsInput.value
+    .split(/\r?\n/u)
+    .map((point) => point.trim())
+    .filter(Boolean);
+
+  if (!summary || keyPoints.length < 1 || keyPoints.length > 5) {
+    showMessage("Enter a summary and between one and five key points before saving.", true);
+    return undefined;
+  }
+
+  return { summary, key_points: keyPoints };
 }
 
 async function saveSession() {
@@ -305,13 +386,29 @@ async function saveSession() {
   const isEditing = existingSession !== null;
   const path = isEditing ? `/api/sessions/${existingSession.id}` : "/api/sessions";
   const method = isEditing ? "PUT" : "POST";
+  const body = { title, raw_notes: raw };
+
+  if (aiPreview) {
+    if (
+      aiPreview.rawNotes !== raw ||
+      String(aiPreview.sessionId) !== String(currentSessionId)
+    ) {
+      clearAIPreview();
+    } else {
+      const organized = editableOrganizedPreview();
+      if (!organized) {
+        return;
+      }
+      body.organized = organized;
+    }
+  }
 
   clearMessage();
   setRequestInFlight(true);
   try {
     const { status, data } = await api(path, {
       method,
-      body: JSON.stringify({ title, raw_notes: raw }),
+      body: JSON.stringify(body),
     });
 
     if (status === 400) {
@@ -337,6 +434,7 @@ async function saveSession() {
 
     titleInput.value = savedSession.title;
     notesInput.value = savedSession.raw;
+    clearAIPreview();
     saveButton.textContent = "Update session";
     updateStatus(savedSession.status);
     if (savedSession.status === "organized" && savedSession.organized) {
@@ -355,43 +453,72 @@ async function saveSession() {
   }
 }
 
+function isOrganizedResponse(data) {
+  return (
+    data &&
+    typeof data.summary === "string" &&
+    Boolean(data.summary.trim()) &&
+    Array.isArray(data.key_points) &&
+    data.key_points.length >= 1 &&
+    data.key_points.length <= 5 &&
+    data.key_points.every((point) => typeof point === "string" && point.trim())
+  );
+}
+
 async function organizeSession() {
-  const session = getCurrentSession();
-  if (!session || !isUnchanged(session) || requestInFlight) {
+  const rawNotes = notesInput.value;
+  if (!rawNotes.trim() || rawNotes.length > sessionLimit || requestInFlight || aiRequestPending) {
     updateButtonStates();
     return;
   }
 
   clearMessage();
-  setRequestInFlight(true);
-  setStep(3);
+  const requestVersion = ++aiRequestVersion;
+  const sessionId = currentSessionId;
+  aiRequestPending = true;
+  aiRequestRawNotes = rawNotes;
   organizeButton.textContent = "Organizing...";
+  updateButtonStates();
 
   try {
-    const { status, data } = await api(`/api/sessions/${session.id}/organize`, {
+    const { status, data } = await api("/api/ai/organize", {
       method: "POST",
-    });
+      body: JSON.stringify({ raw_notes: rawNotes }),
+    }, false);
+
+    if (requestVersion !== aiRequestVersion) {
+      return;
+    }
+    if (notesInput.value !== rawNotes || currentSessionId !== sessionId) {
+      invalidateAIRequest();
+      clearAIPreview();
+      return;
+    }
 
     if (status === 200) {
-      const organizedSession = sessionFromApi(data);
-      sessions = sessions.map((item) =>
-        String(item.id) === String(organizedSession.id) ? organizedSession : item,
-      );
-      fillResults(organizedSession.organized);
-      updateStatus(organizedSession.status);
-      setStep(4);
-      renderSessions();
-      console.log(`Session "${organizedSession.title}" status: ${organizedSession.status}`);
+      if (!isOrganizedResponse(data)) {
+        showMessage("The server returned invalid organized notes.", true);
+        return;
+      }
+      aiPreview = { rawNotes, sessionId };
+      aiSummaryInput.value = data.summary;
+      aiKeyPointsInput.value = data.key_points.join("\n");
+      aiPreviewSection.classList.remove("hidden");
     } else {
-      setStep(2);
       showMessage(data?.error ?? "Unable to organize this session.", true);
     }
   } catch {
-    setStep(2);
+    if (requestVersion === aiRequestVersion) {
+      showMessage("Unable to organize notes. Please try again.", true);
+    }
     return;
   } finally {
-    organizeButton.textContent = "Organize Notes";
-    setRequestInFlight(false);
+    if (requestVersion === aiRequestVersion) {
+      aiRequestPending = false;
+      aiRequestRawNotes = null;
+      organizeButton.textContent = "Organize with AI";
+      updateButtonStates();
+    }
   }
 }
 
@@ -434,19 +561,20 @@ function openSession(sessionId) {
     return;
   }
 
+  invalidateAIRequest();
+  clearAIPreview();
+  clearMessage();
   currentSessionId = session.id;
   renderCurrentSession();
 }
 
-notesInput.addEventListener("input", handleEditorChange);
+notesInput.addEventListener("input", handleNotesChange);
 titleInput.addEventListener("input", handleEditorChange);
 notesForm.addEventListener("submit", (event) => event.preventDefault());
 saveButton.addEventListener("click", saveSession);
 organizeButton.addEventListener("click", organizeSession);
 backButton.addEventListener("click", () => {
   setStep(currentStep - 1);
-  const session = getCurrentSession();
-  organizeButton.disabled = requestInFlight || !session || !isUnchanged(session);
 });
 deleteButton.addEventListener("click", deleteSession);
 newSessionButton.addEventListener("click", resetEditor);
