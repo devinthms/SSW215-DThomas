@@ -8,6 +8,8 @@ const organizeButton = document.getElementById("organize-button");
 const aiPreviewSection = document.querySelector(".ai-preview");
 const aiSummaryInput = document.getElementById("ai-summary-input");
 const aiKeyPointsInput = document.getElementById("ai-key-points-input");
+const aiQuestionsInput = document.getElementById("ai-questions-input");
+const aiFollowUpInput = document.getElementById("ai-follow-up-input");
 const deleteButton = document.getElementById("delete-button");
 const newSessionButton = document.getElementById("new-session-button");
 const structuredNotes = document.getElementById("structured-notes");
@@ -102,15 +104,21 @@ function sessionFromApi(session) {
     organized = {
       structured: [apiOrganized.summary],
       keyPoints: apiOrganized.key_points,
-      questions: [],
-      followUp: [],
+      questions: Array.isArray(apiOrganized.questions) ? apiOrganized.questions : [],
+      followUp: Array.isArray(apiOrganized.follow_up_items)
+        ? apiOrganized.follow_up_items
+        : [],
     };
   } else if (apiOrganized) {
     organized = {
       structured: Array.isArray(apiOrganized.structured) ? apiOrganized.structured : [],
       keyPoints: Array.isArray(apiOrganized.key) ? apiOrganized.key : [],
       questions: Array.isArray(apiOrganized.questions) ? apiOrganized.questions : [],
-      followUp: Array.isArray(apiOrganized.followups) ? apiOrganized.followups : [],
+      followUp: Array.isArray(apiOrganized.follow_up_items)
+        ? apiOrganized.follow_up_items
+        : Array.isArray(apiOrganized.followups)
+          ? apiOrganized.followups
+          : [],
     };
   }
 
@@ -208,6 +216,8 @@ function clearAIPreview() {
   aiPreview = null;
   aiSummaryInput.value = "";
   aiKeyPointsInput.value = "";
+  aiQuestionsInput.value = "";
+  aiFollowUpInput.value = "";
   aiPreviewSection.classList.add("hidden");
 }
 
@@ -222,7 +232,9 @@ function invalidateAIRequest() {
 function fillResults(organized) {
   Object.entries(resultFields).forEach(([key, field]) => {
     const lines = organized[key];
-    field.textContent = lines.length ? lines.join("\n") : "None found";
+    field.textContent = lines.length
+      ? lines.map((line) => (key === "keyPoints" ? `- ${line}` : line)).join("\n")
+      : "None found";
   });
   resultsSection.classList.remove("hidden");
 }
@@ -364,13 +376,26 @@ function editableOrganizedPreview() {
     .split(/\r?\n/u)
     .map((point) => point.trim())
     .filter(Boolean);
+  const questions = aiQuestionsInput.value
+    .split(/\r?\n/u)
+    .map((question) => question.trim())
+    .filter(Boolean);
+  const followUpItems = aiFollowUpInput.value
+    .split(/\r?\n/u)
+    .map((item) => item.trim())
+    .filter(Boolean);
 
   if (!summary || keyPoints.length < 1 || keyPoints.length > 5) {
     showMessage("Enter a summary and between one and five key points before saving.", true);
     return undefined;
   }
 
-  return { summary, key_points: keyPoints };
+  return {
+    summary,
+    key_points: keyPoints,
+    questions,
+    follow_up_items: followUpItems,
+  };
 }
 
 async function saveSession() {
@@ -461,7 +486,11 @@ function isOrganizedResponse(data) {
     Array.isArray(data.key_points) &&
     data.key_points.length >= 1 &&
     data.key_points.length <= 5 &&
-    data.key_points.every((point) => typeof point === "string" && point.trim())
+    data.key_points.every((point) => typeof point === "string" && point.trim()) &&
+    Array.isArray(data.questions) &&
+    data.questions.every((question) => typeof question === "string" && question.trim()) &&
+    Array.isArray(data.follow_up_items) &&
+    data.follow_up_items.every((item) => typeof item === "string" && item.trim())
   );
 }
 
@@ -503,6 +532,8 @@ async function organizeSession() {
       aiPreview = { rawNotes, sessionId };
       aiSummaryInput.value = data.summary;
       aiKeyPointsInput.value = data.key_points.join("\n");
+      aiQuestionsInput.value = data.questions.join("\n");
+      aiFollowUpInput.value = data.follow_up_items.join("\n");
       aiPreviewSection.classList.remove("hidden");
     } else {
       showMessage(data?.error ?? "Unable to organize this session.", true);

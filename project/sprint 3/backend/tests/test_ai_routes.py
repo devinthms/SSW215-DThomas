@@ -7,6 +7,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from openai import OpenAIError
+from pydantic import ValidationError
 
 
 BACKEND_DIR = Path(__file__).resolve().parents[1]
@@ -45,6 +46,8 @@ class AIRouteTests(unittest.TestCase):
         organized = OrganizedNotes(
             summary="The lecture introduces a formula.",
             key_points=["The formula is important."],
+            questions=["How is the formula applied?"],
+            follow_up_items=["Review the example problem."],
         )
         sdk_response = SimpleNamespace(status="completed", output_parsed=organized)
 
@@ -59,7 +62,12 @@ class AIRouteTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(
             response.get_json(),
-            {"summary": organized.summary, "key_points": organized.key_points},
+            {
+                "summary": organized.summary,
+                "key_points": organized.key_points,
+                "questions": organized.questions,
+                "follow_up_items": organized.follow_up_items,
+            },
         )
         openai.assert_called_once_with(
             api_key="unit-test-key",
@@ -67,7 +75,7 @@ class AIRouteTests(unittest.TestCase):
             max_retries=0,
         )
         openai.return_value.responses.parse.assert_called_once_with(
-            model="gpt-4.1-mini",
+            model="gpt-4o-mini",
             input=[
                 {"role": "system", "content": SYSTEM_PROMPT},
                 {"role": "user", "content": raw_notes},
@@ -77,6 +85,13 @@ class AIRouteTests(unittest.TestCase):
         )
         load_dotenv.assert_called_once_with(REPOSITORY_ROOT / ".env")
         self.assertEqual(self.client.get("/api/sessions").get_json(), [])
+
+    def test_key_points_cannot_be_longer_than_the_summary(self):
+        with self.assertRaises(ValidationError):
+            OrganizedNotes(
+                summary="Short summary.",
+                key_points=["This study point has too many words."],
+            )
 
     def test_invalid_input_makes_zero_sdk_calls(self):
         with (
@@ -105,18 +120,20 @@ class AIRouteTests(unittest.TestCase):
         self.assertEqual(self.client.get("/api/sessions").get_json(), [])
 
     def test_provider_failure_returns_safe_502(self):
-        with (
-            patch("services.ai_service.load_dotenv"),
-            patch("services.ai_service.os.getenv", return_value="unit-test-key"),
-            patch("services.ai_service.OpenAI") as openai,
-        ):
-            openai.return_value.responses.parse.side_effect = OpenAIError(
-                "simulated provider details"
-            )
-            response = self.client.post(
-                "/api/ai/organize",
-                json={"raw_notes": "Lecture notes."},
-            )
+        with self.assertLogs(app_module.app.logger, level="WARNING") as logs:
+            with (
+                patch("services.ai_service.load_dotenv"),
+                patch("services.ai_service.os.getenv", return_value="unit-test-key"),
+                patch("services.ai_service.OpenAI") as openai,
+            ):
+                provider_error = OpenAIError("simulated provider details")
+                provider_error.status_code = 401
+                provider_error.code = "invalid_api_key"
+                openai.return_value.responses.parse.side_effect = provider_error
+                response = self.client.post(
+                    "/api/ai/organize",
+                    json={"raw_notes": "Lecture notes."},
+                )
 
         self.assertEqual(response.status_code, 502)
         self.assertEqual(
@@ -124,6 +141,11 @@ class AIRouteTests(unittest.TestCase):
             {"error": "AI organization failed. Please try again."},
         )
         self.assertNotIn("simulated provider details", response.get_data(as_text=True))
+        self.assertIn("exception_type=OpenAIError", logs.output[0])
+        self.assertIn("provider_status=401", logs.output[0])
+        self.assertIn("provider_code=invalid_api_key", logs.output[0])
+        self.assertNotIn("simulated provider details", logs.output[0])
+        self.assertNotIn("Lecture notes.", logs.output[0])
         openai.return_value.responses.parse.assert_called_once()
 
     def test_edited_output_persists_on_create_and_update(self):
@@ -134,6 +156,8 @@ class AIRouteTests(unittest.TestCase):
         updated_organized = {
             "summary": "Edited replacement summary.",
             "key_points": ["Replacement point one.", "Replacement point two."],
+            "questions": ["What does the replacement formula show?"],
+            "follow_up_items": ["Practice the replacement example."],
         }
 
         with (
@@ -152,7 +176,10 @@ class AIRouteTests(unittest.TestCase):
             self.assertEqual(created.status_code, 201)
             created_data = created.get_json()
             self.assertEqual(created_data["raw_notes"], "Original raw notes.")
-            self.assertEqual(created_data["organized"], initial_organized)
+            self.assertEqual(
+                created_data["organized"],
+                {**initial_organized, "questions": [], "follow_up_items": []},
+            )
             self.assertEqual(created_data["status"], "organized")
 
             updated = self.client.put(

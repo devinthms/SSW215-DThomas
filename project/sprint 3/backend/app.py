@@ -146,7 +146,14 @@ def list_sessions() -> Response:
         rows = connection.execute(
             "SELECT * FROM note_sessions ORDER BY created_at DESC, id DESC"
         ).fetchall()
-        return jsonify([session_from_row(row) for row in rows])
+        return Response(
+            app.json.dumps(
+                [session_from_row(row) for row in rows],
+                indent=2,
+            )
+            + "\n",
+            mimetype="application/json",
+        )
     finally:
         connection.close()
 
@@ -341,7 +348,15 @@ def organize_notes_with_ai_route() -> tuple[Response, int] | Response:
         organized = organize_notes_with_ai(raw_notes)
     except MissingAPIKeyError:
         return jsonify({"error": "AI organization is not configured."}), 503
-    except AIOrganizationError:
+    except AIOrganizationError as error:
+        cause = error.__cause__
+        if cause is not None:
+            app.logger.warning(
+                "AI organization failed (exception_type=%s, provider_status=%s, provider_code=%s)",
+                type(cause).__name__,
+                getattr(cause, "status_code", None),
+                getattr(cause, "code", None),
+            )
         return jsonify({"error": "AI organization failed. Please try again."}), 502
 
     return jsonify(organized.model_dump()), 200
