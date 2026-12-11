@@ -45,11 +45,14 @@ The AI response DTO contains `summary`, `key_points`, `questions`, and `follow_u
 
 ## Install, Configure, Run, and Test
 
-Run these commands in Windows PowerShell from the Sprint 3 folder, using the Python environment that will run Flask:
+Python 3.14.7 is the tested interpreter. In Windows PowerShell, create and activate a virtual environment and install the pinned dependencies:
 
 ```powershell
 Set-Location 'C:\ssw215\SSW215-DThomas\project\sprint 3'
-py -m pip install -r backend\requirements.txt
+py -3.14 -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install --upgrade pip
+python -m pip install -r backend\requirements.txt
 ```
 
 The ignored `.env` belongs at the Git repository root, two levels above this folder. Create it from the example only if it does not already exist, then add the key locally; do not commit `.env`:
@@ -59,14 +62,22 @@ if (-not (Test-Path ..\..\.env)) { Copy-Item ..\..\.env.example ..\..\.env }
 notepad ..\..\.env
 ```
 
-The example lists `OPENAI_API_KEY` without a value. Start the Flask app and run the test suite from the Sprint 3 folder:
+The example contains an empty `OPENAI_API_KEY` placeholder. SQLite is initialized automatically when the Flask app imports `backend\app.py`; this creates `backend\notes.db` and applies `backend\schema.sql`, so no separate database initialization command is needed. Start the development server and run the tests from the Sprint 3 folder:
 
 ```powershell
-py backend\app.py
-py -m unittest discover -s backend\tests -v
+python backend\app.py
+python -m pytest backend\tests -v
 ```
 
-The tests patch dotenv and the OpenAI SDK; they use a test-only placeholder key and temporary SQLite databases, so they do not require or use a real API key.
+For a local Waitress run instead, stop Flask, then run:
+
+```powershell
+Set-Location 'C:\ssw215\SSW215-DThomas\project\sprint 3\backend'
+$env:PORT = '5000'
+waitress-serve --listen="127.0.0.1:$env:PORT" app:app
+```
+
+The tests patch dotenv and the OpenAI SDK and use temporary SQLite databases, so they do not require or use a real API key.
 
 ## AI Usage and Engineering Reflection
 
