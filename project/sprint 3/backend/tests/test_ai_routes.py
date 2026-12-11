@@ -34,6 +34,7 @@ class AIRouteTests(unittest.TestCase):
         self.original_database_file = app_module.DATABASE_FILE
         self.temporary_directory = tempfile.TemporaryDirectory()
         app_module.DATABASE_FILE = Path(self.temporary_directory.name) / "sessions.sqlite3"
+        self.assertNotEqual(app_module.DATABASE_FILE, BACKEND_DIR / "notes.db")
         app_module.init_db()
         self.client = app_module.app.test_client()
 
@@ -41,7 +42,12 @@ class AIRouteTests(unittest.TestCase):
         app_module.DATABASE_FILE = self.original_database_file
         self.temporary_directory.cleanup()
 
-    def test_valid_preview_calls_sdk_once_without_creating_a_session(self):
+    @patch("services.ai_service.OpenAI")
+    @patch("services.ai_service.os.getenv", return_value="unit-test-key")
+    @patch("services.ai_service.load_dotenv")
+    def test_valid_preview_calls_sdk_once_without_creating_a_session(
+        self, load_dotenv, get_env, openai
+    ):
         raw_notes = "Lecture notes with an important formula."
         organized = OrganizedNotes(
             summary="The lecture introduces a formula.",
@@ -50,14 +56,8 @@ class AIRouteTests(unittest.TestCase):
             follow_up_items=["Review the example problem."],
         )
         sdk_response = SimpleNamespace(status="completed", output_parsed=organized)
-
-        with (
-            patch("services.ai_service.load_dotenv") as load_dotenv,
-            patch("services.ai_service.os.getenv", return_value="unit-test-key"),
-            patch("services.ai_service.OpenAI") as openai,
-        ):
-            openai.return_value.responses.parse.return_value = sdk_response
-            response = self.client.post("/api/ai/organize", json={"raw_notes": raw_notes})
+        openai.return_value.responses.parse.return_value = sdk_response
+        response = self.client.post("/api/ai/organize", json={"raw_notes": raw_notes})
 
         self.assertEqual(response.status_code, 200)
         self.assertEqual(
@@ -83,6 +83,7 @@ class AIRouteTests(unittest.TestCase):
             text_format=OrganizedNotes,
             store=False,
         )
+        get_env.assert_called_once_with("OPENAI_API_KEY")
         load_dotenv.assert_called_once_with(REPOSITORY_ROOT / ".env")
         self.assertEqual(self.client.get("/api/sessions").get_json(), [])
 
@@ -93,23 +94,21 @@ class AIRouteTests(unittest.TestCase):
                 key_points=["This study point has too many words."],
             )
 
-    def test_invalid_input_makes_zero_sdk_calls(self):
-        with (
-            patch("services.ai_service.load_dotenv") as load_dotenv,
-            patch("services.ai_service.os.getenv", return_value="unit-test-key"),
-            patch("services.ai_service.OpenAI") as openai,
-        ):
-            malformed = self.client.post(
-                "/api/ai/organize",
-                data="{",
-                content_type="application/json",
-            )
-            missing = self.client.post("/api/ai/organize", json={})
-            blank = self.client.post("/api/ai/organize", json={"raw_notes": "  "})
-            oversized = self.client.post(
-                "/api/ai/organize",
-                json={"raw_notes": "x" * 12001},
-            )
+    @patch("services.ai_service.OpenAI")
+    @patch("services.ai_service.os.getenv", return_value="unit-test-key")
+    @patch("services.ai_service.load_dotenv")
+    def test_invalid_input_makes_zero_sdk_calls(self, load_dotenv, get_env, openai):
+        malformed = self.client.post(
+            "/api/ai/organize",
+            data="{",
+            content_type="application/json",
+        )
+        missing = self.client.post("/api/ai/organize", json={})
+        blank = self.client.post("/api/ai/organize", json={"raw_notes": "  "})
+        oversized = self.client.post(
+            "/api/ai/organize",
+            json={"raw_notes": "x" * 12001},
+        )
 
         for response in (malformed, missing, blank, oversized):
             self.assertEqual(response.status_code, 400)
@@ -117,23 +116,34 @@ class AIRouteTests(unittest.TestCase):
             self.assertIn("field", response.get_json())
         openai.assert_not_called()
         load_dotenv.assert_not_called()
+        get_env.assert_not_called()
         self.assertEqual(self.client.get("/api/sessions").get_json(), [])
 
-    def test_provider_failure_returns_safe_502(self):
+    @patch("services.ai_service.OpenAI")
+    @patch("services.ai_service.os.getenv", return_value="unit-test-key")
+    @patch("services.ai_service.load_dotenv")
+    def test_missing_session_returns_404(self, load_dotenv, get_env, openai):
+        response = self.client.get("/api/sessions/999999")
+
+        self.assertEqual(response.status_code, 404)
+        self.assertEqual(response.get_json(), {"error": "Session not found."})
+        openai.assert_not_called()
+        load_dotenv.assert_not_called()
+        get_env.assert_not_called()
+
+    @patch("services.ai_service.OpenAI")
+    @patch("services.ai_service.os.getenv", return_value="unit-test-key")
+    @patch("services.ai_service.load_dotenv")
+    def test_provider_failure_returns_safe_502(self, load_dotenv, get_env, openai):
         with self.assertLogs(app_module.app.logger, level="WARNING") as logs:
-            with (
-                patch("services.ai_service.load_dotenv"),
-                patch("services.ai_service.os.getenv", return_value="unit-test-key"),
-                patch("services.ai_service.OpenAI") as openai,
-            ):
-                provider_error = OpenAIError("simulated provider details")
-                provider_error.status_code = 401
-                provider_error.code = "invalid_api_key"
-                openai.return_value.responses.parse.side_effect = provider_error
-                response = self.client.post(
-                    "/api/ai/organize",
-                    json={"raw_notes": "Lecture notes."},
-                )
+            provider_error = OpenAIError("simulated provider details")
+            provider_error.status_code = 401
+            provider_error.code = "invalid_api_key"
+            openai.return_value.responses.parse.side_effect = provider_error
+            response = self.client.post(
+                "/api/ai/organize",
+                json={"raw_notes": "Lecture notes."},
+            )
 
         self.assertEqual(response.status_code, 502)
         self.assertEqual(
@@ -147,6 +157,8 @@ class AIRouteTests(unittest.TestCase):
         self.assertNotIn("simulated provider details", logs.output[0])
         self.assertNotIn("Lecture notes.", logs.output[0])
         openai.return_value.responses.parse.assert_called_once()
+        get_env.assert_called_once_with("OPENAI_API_KEY")
+        load_dotenv.assert_called_once_with(REPOSITORY_ROOT / ".env")
 
     def test_edited_output_persists_on_create_and_update(self):
         initial_organized = {
